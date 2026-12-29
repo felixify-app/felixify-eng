@@ -135,13 +135,65 @@ function wordKey(topicId, word) {
     return `${currentLevel}::${topicId}::${String(word || "").toLowerCase()}`;
 }
 
-function speakWord(text) {
-    if (!("speechSynthesis" in window) || !text) return;
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = "en-US";
-    u.rate = 0.92;
-    window.speechSynthesis.speak(u);
+const isZaloWebView = /Zalo/i.test(navigator.userAgent || "");
+let fallbackAudio = null;
+
+function playFallbackTts(text, rate = 0.92) {
+    try {
+        if (!fallbackAudio) fallbackAudio = new Audio();
+        fallbackAudio.pause();
+        fallbackAudio.src =
+            `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=${encodeURIComponent(text)}`;
+        fallbackAudio.playbackRate = rate;
+        fallbackAudio.play().catch(() => {});
+    } catch {
+        // Bỏ qua nếu bị chặn
+    }
+}
+
+function speakWord(text, rate = 0.92) {
+    const clean = String(text || "").trim();
+    if (!clean) return;
+
+    if (isZaloWebView || !("speechSynthesis" in window)) {
+        playFallbackTts(clean, rate);
+        return;
+    }
+
+    try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(clean);
+        u.lang = "en-US";
+        u.rate = rate;
+
+        const voices = window.speechSynthesis.getVoices() || [];
+        const enVoice =
+            voices.find((v) => /en-US/i.test(v.lang)) ||
+            voices.find((v) => /^en/i.test(v.lang));
+        if (enVoice) u.voice = enVoice;
+
+        let started = false;
+        u.onstart = () => { started = true; };
+        u.onerror = () => {
+            if (!started) playFallbackTts(clean, rate);
+        };
+
+        window.speechSynthesis.speak(u);
+
+        setTimeout(() => {
+            if (!started && !window.speechSynthesis.speaking) {
+                playFallbackTts(clean, rate);
+            }
+        }, 450);
+    } catch {
+        playFallbackTts(clean, rate);
+    }
+}
+
+if ("speechSynthesis" in window) {
+    window.speechSynthesis.onvoiceschanged = () => {
+        window.speechSynthesis.getVoices();
+    };
 }
 
 let mastered = loadMastered();
@@ -896,14 +948,7 @@ syncPracticeSection();
     let activeSkill = "listening";
     let wordIndex = 0;
 
-    const speak = (text, rate = 1) => {
-        if (!("speechSynthesis" in window)) return;
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(text);
-        utter.lang = "en-US";
-        utter.rate = rate;
-        window.speechSynthesis.speak(utter);
-    };
+    const speak = (text, rate = 1) => speakWord(text, rate);
 
     const escapeHtml = (str = "") =>
         String(str).replace(/[&<>"']/g, (m) => ({
