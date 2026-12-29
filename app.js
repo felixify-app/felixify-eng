@@ -8,7 +8,12 @@ if (menuToggle && navbar) {
         menuToggle.textContent = isOpen ? "✕" : "☰";
     });
     navbar.querySelectorAll("a").forEach((link) => {
-        link.addEventListener("click", () => {
+        link.addEventListener("click", (e) => {
+            if (currentMode === "quiz" && link.getAttribute("href") === "#flashcards") {
+                e.preventDefault();
+                showQuizLockNotice();
+                return;
+            }
             navbar.classList.remove("active");
             menuToggle.textContent = "☰";
         });
@@ -18,21 +23,66 @@ if (menuToggle && navbar) {
 let currentLevel = "A1";
 let TOPICS = Array.isArray(window.A1_TOPICS) ? window.A1_TOPICS : [];
 const MASTERED_KEY = "felixify_a1_mastered_v1";
+const VIEWED_CARDS_KEY = "felixify_viewed_cards_v1";
 
-function loadMastered() {
+let audioCtx = null;
+function playSound(isCorrect) {
     try {
-        return new Set(JSON.parse(localStorage.getItem(MASTERED_KEY) || "[]"));
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        if (!audioCtx) audioCtx = new AudioContextClass();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        if (isCorrect) {
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(523.25, now);
+            osc.frequency.exponentialRampToValueAtTime(1046.5, now + 0.12);
+            gain.gain.setValueAtTime(0.18, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+            osc.start(now);
+            osc.stop(now + 0.26);
+        } else {
+            osc.type = "sawtooth";
+            osc.frequency.setValueAtTime(220, now);
+            osc.frequency.linearRampToValueAtTime(125, now + 0.22);
+            gain.gain.setValueAtTime(0.12, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+            osc.start(now);
+            osc.stop(now + 0.26);
+        }
+    } catch {
+        // Bỏ qua nếu trình duyệt chặn âm thanh
+    }
+}
+
+function loadSet(key) {
+    try {
+        return new Set(JSON.parse(localStorage.getItem(key) || "[]"));
     } catch {
         return new Set();
     }
 }
 
+function saveSet(key, set) {
+    localStorage.setItem(key, JSON.stringify([...set]));
+}
+
+function loadMastered() {
+    return loadSet(MASTERED_KEY);
+}
+
 function saveMastered(set) {
-    localStorage.setItem(MASTERED_KEY, JSON.stringify([...set]));
+    saveSet(MASTERED_KEY, set);
 }
 
 function wordKey(topicId, word) {
-    return `${currentLevel}::${topicId}::${word.toLowerCase()}`;
+    return `${currentLevel}::${topicId}::${String(word || "").toLowerCase()}`;
 }
 
 function speakWord(text) {
@@ -45,6 +95,7 @@ function speakWord(text) {
 }
 
 let mastered = loadMastered();
+let viewedCards = loadSet(VIEWED_CARDS_KEY);
 let activeTopicIndex = 0;
 let searchQuery = "";
 let currentMode = "flashcard"; // "list" | "flashcard" | "quiz"
@@ -65,6 +116,67 @@ function getCurrentTopic() {
     return TOPICS[activeTopicIndex] || { id: 0, title: "Chủ đề", words: [] };
 }
 
+function getTopicViewedCount(topic = getCurrentTopic()) {
+    const words = topic.words || [];
+    if (!words.length) return 0;
+    return words.filter((w) => viewedCards.has(wordKey(topic.id, w.word))).length;
+}
+
+function isTopicQuizUnlocked(topic = getCurrentTopic()) {
+    const words = topic.words || [];
+    if (!words.length) return true;
+    return getTopicViewedCount(topic) >= words.length;
+}
+
+function markWordViewed(topicId, word) {
+    if (!word) return;
+    const key = wordKey(topicId, word);
+    if (!viewedCards.has(key)) {
+        viewedCards.add(key);
+        saveSet(VIEWED_CARDS_KEY, viewedCards);
+    }
+}
+
+function showQuizLockNotice() {
+    const topic = getCurrentTopic();
+    const total = (topic.words || []).length;
+    const seen = getTopicViewedCount(topic);
+    const msg = `Hãy xem hết thẻ của ${topic.title} (${seen}/${total} từ) trước khi mở Trắc nghiệm nhé.`;
+    if (modeFlashcardView && !modeFlashcardView.hidden) {
+        const el = document.getElementById("fcOpenedText");
+        if (el) el.textContent = `🔒 ${msg}`;
+    } else {
+        alert(msg);
+    }
+}
+
+function syncQuizGateUI() {
+    const topic = getCurrentTopic();
+    const total = (topic.words || []).length;
+    const seen = getTopicViewedCount(topic);
+    const unlocked = isTopicQuizUnlocked(topic);
+
+    const quizBtn = document.querySelector('.a1-mode-btn[data-mode="quiz"]');
+    if (quizBtn) {
+        quizBtn.disabled = !unlocked;
+        quizBtn.classList.toggle("is-locked", !unlocked);
+        quizBtn.textContent = unlocked
+            ? "✅ Trắc nghiệm"
+            : `🔒 Trắc nghiệm (${seen}/${total})`;
+        quizBtn.title = unlocked
+            ? "Bắt đầu trắc nghiệm chủ đề này"
+            : `Học hết ${total} thẻ của bài này để mở khóa (${seen}/${total})`;
+    }
+
+    const flashcardModeBtn = document.querySelector('.a1-mode-btn[data-mode="flashcard"]');
+    const navFlashcardLink = navbar?.querySelector('a[href="#flashcards"]');
+    const hideStudyPeeks = currentMode === "quiz";
+
+    if (flashcardModeBtn) flashcardModeBtn.hidden = hideStudyPeeks;
+    if (navFlashcardLink) navFlashcardLink.style.display = hideStudyPeeks ? "none" : "";
+    if (topicSearch) topicSearch.hidden = hideStudyPeeks;
+}
+
 function getFilteredWords() {
     const topic = getCurrentTopic();
     const q = searchQuery.trim().toLowerCase();
@@ -82,6 +194,7 @@ function updateTopicProgress() {
     const done = topic.words.filter((w) => mastered.has(wordKey(topic.id, w.word))).length;
     const badge = document.getElementById("fcTopic");
     if (badge) badge.textContent = `Đã thuộc: ${done} / ${total}`;
+    syncQuizGateUI();
 }
 
 function renderTopicControls() {
@@ -102,6 +215,11 @@ function renderTopicControls() {
 }
 
 function setMode(mode) {
+    if (mode === "quiz" && !isTopicQuizUnlocked()) {
+        showQuizLockNotice();
+        mode = "flashcard";
+    }
+
     currentMode = mode;
     document.querySelectorAll(".a1-mode-btn").forEach((btn) => {
         btn.classList.toggle("active", btn.dataset.mode === mode);
@@ -120,6 +238,7 @@ function setMode(mode) {
         if (quizDockedNote) quizDockedNote.hidden = true;
     }
 
+    syncQuizGateUI();
     renderActiveMode();
     window.dispatchEvent(new CustomEvent("felixify:levelchange", { detail: { level: currentLevel, topicIdx: activeTopicIndex } }));
 }
@@ -164,14 +283,19 @@ function renderListMode() {
             const foundIdx = words.findIndex((item) => item.word === targetWord);
             fcIndex = foundIdx >= 0 ? foundIdx : 0;
             fcFlipped = false;
+            markWordViewed(topic.id, targetWord);
             setMode("flashcard");
         })
     );
     modeListView.querySelectorAll("[data-toggle-done]").forEach((btn) =>
         btn.addEventListener("click", () => {
-            const key = wordKey(topic.id, decodeURIComponent(btn.dataset.toggleDone));
+            const word = decodeURIComponent(btn.dataset.toggleDone);
+            const key = wordKey(topic.id, word);
             if (mastered.has(key)) mastered.delete(key);
-            else mastered.add(key);
+            else {
+                mastered.add(key);
+                markWordViewed(topic.id, word);
+            }
             saveMastered(mastered);
             updateTopicProgress();
             renderListMode();
@@ -195,6 +319,8 @@ function renderFlashcard() {
 
     fcIndex = ((fcIndex % total) + total) % total;
     const card = words[fcIndex];
+    markWordViewed(topic.id, card.word);
+
     const key = wordKey(topic.id, card.word);
     const isDone = mastered.has(key);
 
@@ -212,12 +338,15 @@ function renderFlashcard() {
     document.getElementById("fcVi").textContent = card.vi || "";
 
     const doneCount = topic.words.filter((w) => mastered.has(wordKey(topic.id, w.word))).length;
-    document.getElementById("fcOpenedText").textContent = `Đã thuộc ${doneCount}/${topic.words.length} từ trong chủ đề`;
+    const seenCount = getTopicViewedCount(topic);
+    document.getElementById("fcOpenedText").textContent =
+        `Đã thuộc ${doneCount}/${topic.words.length} từ · Đã xem ${seenCount}/${topic.words.length} thẻ`;
 
     document.getElementById("fcFlipBtn").textContent = fcFlipped ? "▣ Xem từ" : "⇄ Lật thẻ";
     fcCard.classList.toggle("flipped", fcFlipped);
     document.getElementById("fcMarkLearned")?.classList.toggle("is-active", isDone);
     document.getElementById("fcMarkReview")?.classList.toggle("is-active", !isDone);
+    syncQuizGateUI();
 }
 
 // QUIZ NÂNG CAO BÁM THEO CHỦ ĐỀ / CẤP ĐỘ ĐANG CHỌN
@@ -262,7 +391,6 @@ function buildTopicQuiz() {
     const allWords = TOPICS.flatMap((t) => t.words || []);
     const topicWords = topic.words || [];
 
-    // Gộp từ của chủ đề hiện tại trước, bổ sung thêm từ cùng cấp nếu bài quá ít từ
     const pool = topicWords.length >= QUIZ_MAX_QUESTIONS
         ? shuffleArray(topicWords).slice(0, QUIZ_MAX_QUESTIONS)
         : shuffleArray([
@@ -368,10 +496,12 @@ function renderQuestion() {
             });
             if (idx === item.correct) {
                 qScore++;
+                playSound(true);
                 feedbackEl.textContent = "✓ Chính xác! " + item.explanation;
                 feedbackEl.className = "feedback good";
             } else {
                 btn.classList.add("wrong");
+                playSound(false);
                 feedbackEl.textContent = "✗ Chưa đúng! " + item.explanation;
                 feedbackEl.className = "feedback bad";
             }
@@ -409,6 +539,11 @@ function selectTopic(idx) {
     fcFlipped = false;
     renderTopicControls();
     resetQuizForTopic();
+    if (currentMode === "quiz" && !isTopicQuizUnlocked()) {
+        setMode("flashcard");
+        showQuizLockNotice();
+        return;
+    }
     renderActiveMode();
 }
 
@@ -454,6 +589,7 @@ document.getElementById("fcMarkLearned")?.addEventListener("click", () => {
     const card = getFilteredWords()[fcIndex];
     if (!card) return;
     mastered.add(wordKey(topic.id, card.word));
+    markWordViewed(topic.id, card.word);
     saveMastered(mastered);
     updateTopicProgress();
     renderFlashcard();
