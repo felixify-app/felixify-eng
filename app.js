@@ -22,8 +22,54 @@ if (menuToggle && navbar) {
 
 let currentLevel = "A1";
 let TOPICS = Array.isArray(window.A1_TOPICS) ? window.A1_TOPICS : [];
-const MASTERED_KEY = "felixify_a1_mastered_v1";
+const MASTERED_KEY = "felixify_mastered_v1";
 const VIEWED_CARDS_KEY = "felixify_viewed_cards_v1";
+
+// KHO LỜI KHEN RANDOM THEO 4 MỨC ĐIỂM
+const PRAISE_POOL = {
+    mastery: [
+        "Quá đỉnh luôn! Nghe, đọc, viết, nói đều chắc tay — giữ nhịp này là bứt tốc cực nhanh.",
+        "Xuất sắc thực sự! Tới mức này thì từ vựng gần như nằm gọn trong phản xạ rồi.",
+        "10/10 không có nhưng! Sự kiên trì của bạn đang trả quả ngọt rõ rệt đó.",
+        "Cực mượt! Bạn hoàn thành chủ đề này như một người đã quen dùng tiếng Anh hằng ngày."
+    ],
+    good: [
+        "Nền tảng rất ổn rồi, chỉ cần rà lại vài từ dễ nhầm là chạm mốc Mastery ngay.",
+        "Khá tốt quá chừng! Thêm một lượt ôn nhẹ nữa là điểm sẽ nhảy vọt.",
+        "Phong độ đang rất sáng — giữ nhịp học đều đặn như vậy nhé!",
+        "Bạn làm tốt hơn mình nghĩ đó! Tập trung thêm xíu ở kỹ năng còn hơi khựng là hoàn hảo."
+    ],
+    keepGoing: [
+        "Đi đúng hướng rồi đó! Ưu tiên nghe lại phát âm chậm và đặt thêm câu ngắn nhé.",
+        "Khởi đầu ổn áp rồi, chỉ cần lật thêm vài vòng flashcard là nhớ sâu hơn hẳn.",
+        "Mỗi lần làm là một lần não quen từ hơn — cứ giữ đà này nha!",
+        "Chưa đỉnh nhất nhưng chắc chắn đang tiến bộ. Nghỉ chút rồi làm lại sẽ mượt hơn."
+    ],
+    review: [
+        "Không sao cả, coi như làm nóng thôi — mở lại flashcard lật vài vòng rồi quay lại nhé!",
+        "Sai ở bước luyện tập là cách nhớ lâu nhất đó, mình ôn lại nhẹ nhàng thôi.",
+        "Ai bắt đầu cũng cần vài vòng làm quen. Lần sau quay lại chắc chắn điểm sẽ khác hẳn!",
+        "Hít thở sâu rồi xem lại các từ vừa trượt nhé, bạn làm được mà!"
+    ]
+};
+
+function getRandomPraise(percent) {
+    let key = "review";
+    let label = "Cần ôn lại (Review Needed)";
+    if (percent >= 90) {
+        key = "mastery";
+        label = "Xuất sắc (Mastery)";
+    } else if (percent >= 75) {
+        key = "good";
+        label = "Khá tốt (Good Progress)";
+    } else if (percent >= 50) {
+        key = "keepGoing";
+        label = "Đạt yêu cầu (Keep Practicing)";
+    }
+    const list = PRAISE_POOL[key];
+    const message = list[Math.floor(Math.random() * list.length)];
+    return { label, message };
+}
 
 let audioCtx = null;
 function playSound(isCorrect) {
@@ -61,6 +107,10 @@ function playSound(isCorrect) {
     }
 }
 
+function triggerStudyEvent() {
+    window.dispatchEvent(new CustomEvent("felixify:study"));
+}
+
 function loadSet(key) {
     try {
         return new Set(JSON.parse(localStorage.getItem(key) || "[]"));
@@ -96,6 +146,8 @@ function speakWord(text) {
 
 let mastered = loadMastered();
 let viewedCards = loadSet(VIEWED_CARDS_KEY);
+const unlockedTopicKeys = new Set();
+let unlockAnimTimer = null;
 let activeTopicIndex = 0;
 let searchQuery = "";
 let currentMode = "flashcard"; // "list" | "flashcard" | "quiz"
@@ -109,6 +161,7 @@ const modeListView = document.getElementById("modeListView");
 const modeFlashcardView = document.getElementById("modeFlashcardView");
 const modeQuizMount = document.getElementById("modeQuizMount");
 const quizDockedNote = document.getElementById("quizDockedNote");
+const practiceSection = document.getElementById("practice");
 const quizBox = document.querySelector("#practice .quiz-box");
 const quizParent = quizBox?.parentElement;
 
@@ -137,16 +190,194 @@ function markWordViewed(topicId, word) {
     }
 }
 
+function shakeElement(el) {
+    if (!el) return;
+    el.classList.remove("is-shaking");
+    void el.offsetWidth;
+    el.classList.add("is-shaking");
+    clearTimeout(el._shakeTimer);
+    el._shakeTimer = setTimeout(() => el.classList.remove("is-shaking"), 460);
+}
+
 function showQuizLockNotice() {
     const topic = getCurrentTopic();
     const total = (topic.words || []).length;
     const seen = getTopicViewedCount(topic);
-    const msg = `Hãy xem hết thẻ của ${topic.title} (${seen}/${total} từ) trước khi mở Trắc nghiệm nhé.`;
-    if (modeFlashcardView && !modeFlashcardView.hidden) {
-        const el = document.getElementById("fcOpenedText");
-        if (el) el.textContent = `🔒 ${msg}`;
+    const msg = `Hoàn thành bài học để khám phá (${seen}/${total} thẻ)`;
+
+    const quizBtn = document.querySelector('.a1-mode-btn[data-mode="quiz"]');
+    shakeElement(quizBtn);
+
+    const overlay = practiceSection?.querySelector(".fx-chain-lock-overlay");
+    if (overlay) {
+        shakeElement(overlay);
+        const msgEl = overlay.querySelector(".fx-chain-lock-msg");
+        if (msgEl) msgEl.textContent = `🔒 ${msg}`;
+    }
+
+    let notice = document.getElementById("quizLockToast");
+    if (!notice && modeFlashcardView) {
+        notice = document.createElement("div");
+        notice.id = "quizLockToast";
+        notice.style.cssText =
+            "margin:10px 0;padding:10px 14px;border-radius:10px;background:rgba(251,191,36,0.14);border:1px solid rgba(251,191,36,0.45);color:#fde68a;font-size:14px;";
+        modeFlashcardView.prepend(notice);
+    }
+    if (notice) {
+        notice.textContent = `🔒 ${msg}`;
+        notice.hidden = false;
+        clearTimeout(notice._timer);
+        notice._timer = setTimeout(() => {
+            notice.hidden = true;
+        }, 3200);
     } else {
         alert(msg);
+    }
+}
+
+function buildChainLockSVG() {
+    return `
+        <svg viewBox="0 0 560 92" fill="none" aria-hidden="true">
+            <path d="M12 46 H244" stroke="#94a3b8" stroke-width="10" stroke-linecap="round" stroke-dasharray="18 10"/>
+            <path d="M316 46 H548" stroke="#94a3b8" stroke-width="10" stroke-linecap="round" stroke-dasharray="18 10"/>
+            <circle cx="280" cy="46" r="36" fill="#0f172a" stroke="#fbbf24" stroke-width="3.5"/>
+            <path d="M268 44 V35.5 C268 28.8 273.4 24 280 24 C286.6 24 292 28.8 292 35.5 V44" stroke="#fbbf24" stroke-width="3.5" stroke-linecap="round"/>
+            <rect x="263" y="43" width="34" height="26" rx="6" fill="#fbbf24"/>
+            <circle cx="280" cy="54" r="3.5" fill="#0f172a"/>
+            <path d="M280 57.5 V63" stroke="#0f172a" stroke-width="3" stroke-linecap="round"/>
+        </svg>
+    `;
+}
+
+function playUnlockSound() {
+    try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        if (!audioCtx) audioCtx = new AudioContextClass();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        const now = audioCtx.currentTime;
+        [587.33, 783.99, 1046.5].forEach((freq, idx) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+            gain.gain.setValueAtTime(0.14, now + idx * 0.08);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.26);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now + idx * 0.08);
+            osc.stop(now + idx * 0.08 + 0.28);
+        });
+    } catch {
+        // Bỏ qua nếu trình duyệt chặn âm thanh
+    }
+}
+
+function triggerUnlockAndScroll(lockHost, overlay) {
+    const target = practiceSection || lockHost;
+    if (target) {
+        target.hidden = false;
+        target.style.display = "";
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+
+    playUnlockSound();
+
+    if (!overlay) {
+        lockHost?.classList.remove("is-locked-section");
+        practiceSection?.classList.remove("is-locked-section");
+        return;
+    }
+
+    const msgEl = overlay.querySelector(".fx-chain-lock-msg");
+    if (msgEl) {
+        msgEl.textContent = "🔓 Đã hoàn thành bài học — Đang mở khóa...";
+    }
+
+    overlay.classList.remove("is-unlocking");
+    void overlay.offsetWidth;
+    overlay.classList.add("is-unlocking");
+
+    clearTimeout(unlockAnimTimer);
+    unlockAnimTimer = setTimeout(() => {
+        lockHost?.classList.remove("is-locked-section");
+        practiceSection?.classList.remove("is-locked-section");
+        overlay.remove();
+    }, 950);
+}
+
+function syncPracticeSection() {
+    if (!practiceSection) return;
+    const topic = getCurrentTopic();
+    const topicKey = `${currentLevel}::${topic.id}`;
+    const unlocked = isTopicQuizUnlocked(topic);
+    const lockHost = quizBox || practiceSection;
+
+    if (currentMode === "quiz") {
+        unlockedTopicKeys.add(topicKey);
+        practiceSection.hidden = true;
+        practiceSection.style.display = "none";
+        lockHost.classList.remove("is-locked-section");
+        practiceSection.classList.remove("is-locked-section");
+        const existing = practiceSection.querySelector(".fx-chain-lock-overlay");
+        if (existing) existing.remove();
+        return;
+    }
+
+    practiceSection.hidden = false;
+    practiceSection.style.display = "";
+
+    let overlay = lockHost.querySelector(".fx-chain-lock-overlay");
+    if (quizBox) {
+        practiceSection.querySelectorAll(":scope > .fx-chain-lock-overlay").forEach((el) => el.remove());
+    }
+
+    if (!unlocked) {
+        unlockedTopicKeys.delete(topicKey);
+        practiceSection.classList.add("is-locked-section");
+        lockHost.classList.add("is-locked-section");
+
+        const total = (topic.words || []).length;
+        const seen = getTopicViewedCount(topic);
+
+        if (!overlay) {
+            overlay = document.createElement("div");
+            overlay.className = "fx-chain-lock-overlay";
+            overlay.setAttribute("role", "button");
+            overlay.setAttribute("tabindex", "0");
+            overlay.innerHTML = `
+                <div class="fx-chain-visual">${buildChainLockSVG()}</div>
+                <div class="fx-chain-lock-msg"></div>
+            `;
+            const triggerShake = (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                showQuizLockNotice();
+            };
+            overlay.addEventListener("click", triggerShake);
+            overlay.addEventListener("keydown", (e) => {
+                if (e.key === "Enter" || e.key === " ") triggerShake(e);
+            });
+            lockHost.appendChild(overlay);
+        }
+
+        const msgEl = overlay.querySelector(".fx-chain-lock-msg");
+        if (msgEl) {
+            msgEl.textContent = `🔒 Hoàn thành bài học để khám phá (${seen}/${total} thẻ)`;
+        }
+    } else {
+        const justUnlocked = !unlockedTopicKeys.has(topicKey);
+        unlockedTopicKeys.add(topicKey);
+
+        if (justUnlocked && (overlay || lockHost.classList.contains("is-locked-section"))) {
+            triggerUnlockAndScroll(lockHost, overlay);
+        } else {
+            lockHost.classList.remove("is-locked-section");
+            practiceSection.classList.remove("is-locked-section");
+            if (overlay && !overlay.classList.contains("is-unlocking")) {
+                overlay.remove();
+            }
+        }
     }
 }
 
@@ -158,14 +389,15 @@ function syncQuizGateUI() {
 
     const quizBtn = document.querySelector('.a1-mode-btn[data-mode="quiz"]');
     if (quizBtn) {
-        quizBtn.disabled = !unlocked;
+        quizBtn.disabled = false;
+        quizBtn.setAttribute("aria-disabled", String(!unlocked));
         quizBtn.classList.toggle("is-locked", !unlocked);
         quizBtn.textContent = unlocked
             ? "✅ Trắc nghiệm"
-            : `🔒 Trắc nghiệm (${seen}/${total})`;
+            : `⛓️🔒 Trắc nghiệm (${seen}/${total})`;
         quizBtn.title = unlocked
             ? "Bắt đầu trắc nghiệm chủ đề này"
-            : `Học hết ${total} thẻ của bài này để mở khóa (${seen}/${total})`;
+            : `Hoàn thành bài học để khám phá (${seen}/${total})`;
     }
 
     const flashcardModeBtn = document.querySelector('.a1-mode-btn[data-mode="flashcard"]');
@@ -195,6 +427,7 @@ function updateTopicProgress() {
     const badge = document.getElementById("fcTopic");
     if (badge) badge.textContent = `Đã thuộc: ${done} / ${total}`;
     syncQuizGateUI();
+    syncPracticeSection();
 }
 
 function renderTopicControls() {
@@ -217,7 +450,7 @@ function renderTopicControls() {
 function setMode(mode) {
     if (mode === "quiz" && !isTopicQuizUnlocked()) {
         showQuizLockNotice();
-        mode = "flashcard";
+        return;
     }
 
     currentMode = mode;
@@ -239,8 +472,8 @@ function setMode(mode) {
     }
 
     syncQuizGateUI();
+    syncPracticeSection();
     renderActiveMode();
-    window.dispatchEvent(new CustomEvent("felixify:levelchange", { detail: { level: currentLevel, topicIdx: activeTopicIndex } }));
 }
 
 function renderListMode() {
@@ -295,6 +528,7 @@ function renderListMode() {
             else {
                 mastered.add(key);
                 markWordViewed(topic.id, word);
+                triggerStudyEvent();
             }
             saveMastered(mastered);
             updateTopicProgress();
@@ -347,6 +581,7 @@ function renderFlashcard() {
     document.getElementById("fcMarkLearned")?.classList.toggle("is-active", isDone);
     document.getElementById("fcMarkReview")?.classList.toggle("is-active", !isDone);
     syncQuizGateUI();
+    syncPracticeSection();
 }
 
 // QUIZ NÂNG CAO BÁM THEO CHỦ ĐỀ / CẤP ĐỘ ĐANG CHỌN
@@ -490,6 +725,7 @@ function renderQuestion() {
         btn.addEventListener("click", () => {
             if (qAnswered) return;
             qAnswered = true;
+            triggerStudyEvent();
             answerListEl.querySelectorAll(".answer-btn").forEach((b, i) => {
                 b.disabled = true;
                 if (i === item.correct) b.classList.add("correct");
@@ -518,9 +754,22 @@ nextBtn?.addEventListener("click", () => {
     qIndex++;
     if (qIndex < quizQuestions.length) return renderQuestion();
     qDone = true;
+    triggerStudyEvent();
     progressBarEl.style.width = "100%";
+
+    const percent = Math.round((qScore / quizQuestions.length) * 100);
+    const { label, message } = getRandomPraise(percent);
+
     questionEl.textContent = "Hoàn thành chủ đề!";
-    answerListEl.innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:20px;"><h2 style="color:#fbbf24;font-size:40px;">${qScore} / ${quizQuestions.length}</h2></div>`;
+    answerListEl.innerHTML = `
+        <div style="grid-column:1/-1;text-align:center;padding:22px 16px;">
+            <h2 style="color:#fbbf24;font-size:40px;margin:0 0 6px;">${qScore} / ${quizQuestions.length} (${percent}%)</h2>
+            <p style="color:#fde68a;font-weight:700;font-size:16px;margin:0 0 8px;">${label}</p>
+            <p style="color:#e2e8f0;font-size:15px;margin:0;line-height:1.5;">${message}</p>
+        </div>
+    `;
+    feedbackEl.textContent = "Nhấn Làm lại để thử lại chủ đề này hoặc chuyển sang bài tiếp theo.";
+    feedbackEl.className = "feedback";
     nextBtn.textContent = "LÀM LẠI ↻";
     nextBtn.disabled = false;
 });
@@ -544,6 +793,7 @@ function selectTopic(idx) {
         showQuizLockNotice();
         return;
     }
+    window.dispatchEvent(new CustomEvent("felixify:levelchange", { detail: { level: currentLevel, topicIdx: idx } }));
     renderActiveMode();
 }
 
@@ -591,6 +841,7 @@ document.getElementById("fcMarkLearned")?.addEventListener("click", () => {
     mastered.add(wordKey(topic.id, card.word));
     markWordViewed(topic.id, card.word);
     saveMastered(mastered);
+    triggerStudyEvent();
     updateTopicProgress();
     renderFlashcard();
 });
@@ -607,8 +858,9 @@ document.getElementById("fcMarkReview")?.addEventListener("click", () => {
 renderTopicControls();
 resetQuizForTopic();
 setMode("flashcard");
+syncPracticeSection();
 
-/// SKILL LAB (LISTENING · SPEAKING · READING · WRITING)
+// SKILL LAB (LISTENING · SPEAKING · READING · WRITING)
 (() => {
     const cards = Array.from(document.querySelectorAll(".skill-card[data-skill]"));
     const lab = document.getElementById("skillLab");
@@ -710,6 +962,7 @@ setMode("flashcard");
             document.getElementById("btnMarkSpoken")?.addEventListener("click", () => {
                 const fb = document.getElementById("skillFeedback");
                 if (fb) fb.textContent = `Đã ghi nhận lượt đọc "${item.word}".`;
+                triggerStudyEvent();
             });
             document.getElementById("btnMic")?.addEventListener("click", () => {
                 const fb = document.getElementById("skillFeedback");
@@ -764,6 +1017,7 @@ setMode("flashcard");
                 fb.textContent = ok
                     ? "Ổn rồi, câu có chứa từ mục tiêu. So sánh thêm với câu mẫu nhé."
                     : `Chưa thấy từ "${item.word}" trong câu của bạn.`;
+                if (ok) triggerStudyEvent();
             });
             document.getElementById("btnShowSample")?.addEventListener("click", () => {
                 const fb = document.getElementById("writingFeedback");

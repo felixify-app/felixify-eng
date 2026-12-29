@@ -449,7 +449,7 @@ button {
 }
 
 .course-card li::before {
-    content: "✦";
+    content: "âœ¦";
     color: var(--amber);
     margin-right: 10px;
 }
@@ -596,7 +596,7 @@ button {
     line-height: 1.75;
 }
 
-/* FLASHCARD 3D (MẪU 2 ẢNH) */
+/* FLASHCARD 3D (MáºªU 2 áº¢NH) */
 .flashcard-section {
     background: linear-gradient(180deg, rgba(24, 39, 68, 0.55), rgba(12, 18, 32, 0.92));
 }
@@ -1100,7 +1100,7 @@ button {
 
     }
 }
-/* GIỮ NGUYÊN TOÀN BỘ STYLE.CSS GỐC CỦA BẠN Ở TRÊN, RỒI THÊM KHỐI NÀY VÀO CUỐI */
+/* GIá»® NGUYĂN TOĂ€N Bá»˜ STYLE.CSS Gá»C Cá»¦A Báº N á» TRĂN, Rá»’I THĂM KHá»I NĂ€Y VĂ€O CUá»I */
 
 /* A1 3-MODE STUDIO */
 .a1-mode-bar {
@@ -1257,12 +1257,12 @@ button {
     background: rgba(22, 32, 54, 0.65);
     border: 1px dashed rgba(125, 211, 252, 0.35);
 }
-/* QUAN TRỌNG: Fix lỗi bấm Thẻ ghi nhớ / Trắc nghiệm nhưng Danh sách không ẩn */
+/* QUAN TRá»ŒNG: Fix lá»—i báº¥m Tháº» ghi nhá»› / Tráº¯c nghiá»‡m nhÆ°ng Danh sĂ¡ch khĂ´ng áº©n */
 [hidden] {
     display: none !important;
 }
 
-/* Nút bật/tắt âm thanh & nút Challenge trong khu Quiz */
+/* NĂºt báº­t/táº¯t Ă¢m thanh & nĂºt Challenge trong khu Quiz */
 .quiz-tools {
     display: flex;
     gap: 8px;
@@ -1380,4 +1380,122 @@ button {
     border-color: #fbbf24;
     box-shadow: 0 18px 42px rgba(244, 114, 182, 0.22), 0 0 0 1px rgba(251, 191, 36, 0.55);
     transform: translateY(-4px);
+}
+
+/* === QUIZ LOCK OVERLAY (BLUR + CHAIN & PADLOCK CENTERED) === */
+#practice {
+    position: relative;
+}
+
+.quiz-box {
+    position: relative;
+    overflow: hidden;
+}
+
+.quiz-box.is-locked-section > :not(.fx-chain-lock-overlay) {
+    filter: blur(6px);
+    opacity: 0.45;
+    pointer-events: none;
+    user-select: none;
+    transition: filter 0.25s ease, opacity 0.25s ease;
+}
+
+.fx-chain-lock-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 20px;
+    background: rgba(11, 18, 32, 0.38);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    border-radius: 20px;
+    cursor: pointer;
+    text-align: center;
+}
+
+.fx-chain-visual {
+    width: 100%;
+    max-width: 680px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.55));
+}
+
+.fx-chain-visual svg {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
+.fx-chain-lock-msg {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 18px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid rgba(251, 191, 36, 0.55);
+    color: #fde68a;
+    font-size: 14px;
+    font-weight: 700;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+@keyframes fx-shake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-8px); }
+    40% { transform: translateX(8px); }
+    60% { transform: translateX(-5px); }
+    80% { transform: translateX(5px); }
+}
+
+.is-shaking {
+    animation: fx-shake 0.42s ease-in-out;
+}
+
+/* Unlock transition when finishing all cards in a topic */
+.fx-chain-lock-overlay.is-unlocking {
+    pointer-events: none;
+    animation: fx-overlay-fade 0.95s ease forwards;
+}
+
+.fx-chain-lock-overlay.is-unlocking .fx-chain-visual svg path:first-of-type {
+    transform-origin: 244px 46px;
+    animation: fx-chain-left 0.65s ease forwards;
+}
+
+.fx-chain-lock-overlay.is-unlocking .fx-chain-visual svg path:nth-of-type(2) {
+    transform-origin: 316px 46px;
+    animation: fx-chain-right 0.65s ease forwards;
+}
+
+.fx-chain-lock-overlay.is-unlocking .fx-chain-visual svg circle:first-of-type,
+.fx-chain-lock-overlay.is-unlocking .fx-chain-visual svg rect {
+    animation: fx-lock-pop 0.55s ease forwards;
+}
+
+@keyframes fx-chain-left {
+    to { transform: translateX(-48px) rotate(-8deg); opacity: 0; }
+}
+
+@keyframes fx-chain-right {
+    to { transform: translateX(48px) rotate(8deg); opacity: 0; }
+}
+
+@keyframes fx-lock-pop {
+    0% { transform: scale(1); }
+    45% { transform: scale(1.18) rotate(-8deg); }
+    100% { transform: scale(0.75) translateY(-18px); opacity: 0; }
+}
+
+@keyframes fx-overlay-fade {
+    0% { opacity: 1; backdrop-filter: blur(3px); }
+    65% { opacity: 0.9; backdrop-filter: blur(1px); }
+    100% { opacity: 0; backdrop-filter: blur(0); }
 }
