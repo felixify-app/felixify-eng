@@ -810,6 +810,18 @@ nextBtn?.addEventListener("click", () => {
     progressBarEl.style.width = "100%";
 
     const percent = Math.round((qScore / quizQuestions.length) * 100);
+    const topic = typeof getCurrentTopic === "function" ? getCurrentTopic() : null;
+window.dispatchEvent(new CustomEvent("felixify:quiz-complete", {
+  detail: {
+    level: typeof currentLevel !== "undefined" ? currentLevel : "A1",
+    topicId: topic && topic.id != null ? topic.id : (typeof activeTopicIndex !== "undefined" ? activeTopicIndex : 0),
+    topicIndex: typeof activeTopicIndex !== "undefined" ? activeTopicIndex : 0,
+    score: qScore,
+    total: quizQuestions.length,
+    scoreRatio: quizQuestions.length ? qScore / quizQuestions.length : 0
+  }
+}));
+
     const { label, message } = getRandomPraise(percent);
 
     questionEl.textContent = "Hoàn thành chủ đề!";
